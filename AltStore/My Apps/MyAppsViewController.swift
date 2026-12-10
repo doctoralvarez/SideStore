@@ -986,7 +986,8 @@ private extension MyAppsViewController
     }
     #endif
     
-    func sideloadApp(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
+    // batch install: called from BatchInstallQueue, so it cannot stay fileprivate
+    internal func sideloadApp(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
     {
         self.pendingImportURL = nil
         self.navigationItem.leftBarButtonItem?.isIndicatingActivity = true
