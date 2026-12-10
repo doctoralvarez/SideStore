@@ -1,5 +1,5 @@
-# Build for this fork on GitHub-hosted macOS runners (the upstream workflows use a
-# self-hosted "xcode-27" runner that forks don't have). Run it from the Actions tab.
+# Build for this fork on demand (no deploy keys or release steps like the upstream
+# workflows). Uses GitHub's hosted Xcode 27 image, like upstream. Run it from the Actions tab.
 name: Fork build (batch install)
 
 on:
@@ -7,11 +7,11 @@ on:
     inputs:
       runner:
         description: "macOS runner"
-        default: "macos-26"
+        default: "xcode-27"
         required: true
       xcode:
         description: "Xcode version (e.g. 27.2, or latest-stable)"
-        default: "latest-stable"
+        default: "27.2"
         required: true
 
 jobs:
