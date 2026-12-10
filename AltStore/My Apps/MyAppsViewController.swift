@@ -986,8 +986,7 @@ private extension MyAppsViewController
     }
     #endif
     
-    // batch install: called from BatchInstallQueue, so it cannot stay fileprivate
-    internal func sideloadApp(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
+    func sideloadApp(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
     {
         self.pendingImportURL = nil
         self.navigationItem.leftBarButtonItem?.isIndicatingActivity = true
@@ -2931,5 +2930,15 @@ extension MyAppsViewController {
             try? context.save()
         }
         self.resign(installedApp)
+    }
+}
+
+// Batch install: BatchInstallQueue lives in another file and can't reach the
+// fileprivate sideloadApp(at:completion:) above.
+extension MyAppsViewController
+{
+    func sideloadAppForBatch(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
+    {
+        self.sideloadApp(at: url, completion: completion)
     }
 }

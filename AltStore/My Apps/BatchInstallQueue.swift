@@ -117,7 +117,7 @@ final class BatchInstallQueue
                       detailText: item.name).show(in: viewController)
 
             let result: Result<Void, Error> = await withCheckedContinuation { continuation in
-                viewController.sideloadApp(at: item.fileURL) { result in
+                viewController.sideloadAppForBatch(at: item.fileURL) { result in
                     continuation.resume(returning: result)
                 }
             }
