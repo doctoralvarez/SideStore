@@ -964,6 +964,8 @@ private extension MyAppsViewController
         
         let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: true)
         documentPickerViewController.delegate = self
+        // Several IPAs can be picked at once; they go through BatchInstallQueue
+        documentPickerViewController.allowsMultipleSelection = true
         self.present(documentPickerViewController, animated: true, completion: nil)
     }
     #else
@@ -1781,6 +1783,13 @@ private extension MyAppsViewController
         self.loadViewIfNeeded()
         
         guard let url = notification.userInfo?[AppDelegate.importAppDeepLinkURLKey] as? URL else { return }
+        
+        // IPAs opened while a batch is installing join the queue instead of interrupting it
+        if BatchInstallQueue.shared.isRunning, url.isFileURL, url.pathExtension.lowercased() == "ipa"
+        {
+            BatchInstallQueue.shared.enqueue(urls: [url], from: self)
+            return
+        }
         
         // If view is not yet attached to the active window hierarchy, queue it for viewDidAppear
         guard self.view.window != nil && self._viewDidAppear else {
@@ -2810,6 +2819,20 @@ extension MyAppsViewController: UIDocumentPickerDelegate
 {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL])
     {
+        // More than one IPA (or a batch already running): install them in order
+        if urls.count > 1 || BatchInstallQueue.shared.isRunning
+        {
+            if BatchInstallQueue.shared.isRunning
+            {
+                BatchInstallQueue.shared.enqueue(urls: urls, from: self)
+            }
+            else
+            {
+                BatchInstallQueue.shared.confirmAndStart(urls: urls, from: self)
+            }
+            return
+        }
+        
         guard let fileURL = urls.first else { return }
         
         InstallAppDialog.present(ipaURL: fileURL, from: self) { [weak self] in

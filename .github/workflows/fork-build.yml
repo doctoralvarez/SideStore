@@ -1,0 +1,56 @@
+# Build for this fork on GitHub-hosted macOS runners (the upstream workflows use a
+# self-hosted "xcode-27" runner that forks don't have). Run it from the Actions tab.
+name: Fork build (batch install)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner"
+        default: "macos-26"
+        required: true
+      xcode:
+        description: "Xcode version (e.g. 27.2, or latest-stable)"
+        default: "latest-stable"
+        required: true
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - run: brew install ldid xcbeautify
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: ${{ inputs.xcode }}
+
+      - name: Version
+        run: |
+          MARKETING_VERSION=$(python3 scripts/ci/workflow.py get-marketing-version)
+          SHORT_COMMIT=$(git rev-parse --short HEAD)
+          NORMALIZED_VERSION="${MARKETING_VERSION}-batch.${{ github.run_number }}+${SHORT_COMMIT}"
+          python3 scripts/ci/workflow.py set-marketing-version "$NORMALIZED_VERSION"
+          echo "MARKETING_VERSION=$NORMALIZED_VERSION" | tee -a $GITHUB_ENV
+          xcodebuild -version
+
+      - name: Build
+        run: |
+          python3 scripts/ci/workflow.py build
+          mv SideStore.ipa "SideStore-${MARKETING_VERSION}.ipa"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs-${{ env.MARKETING_VERSION }}
+          path: build/logs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideStore-${{ env.MARKETING_VERSION }}.ipa
+          path: SideStore-${{ env.MARKETING_VERSION }}.ipa
