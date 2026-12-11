@@ -8,10 +8,16 @@
 //  handling (permissions review, extensions, App ID checks). If one fails the
 //  queue continues with the next one; a summary is shown at the end.
 //
-//  needs proper testing (free-account App ID / active app limits during long queues)
+//  On cellular (Cellular Refresh), every install opens the "turn data off/on" shortcuts, which sends
+//  SideStore to the background. Before each app the queue waits until SideStore is active again and the
+//  device connection is ready (posting a notification so the user can come back), and retries an app once
+//  if it failed while the connection was coming back.
+//
+//  needs proper testing (free-account App ID / active app limits during long queues, Cellular Refresh)
 //
 
 import UIKit
+import UserNotifications
 
 @MainActor
 final class BatchInstallQueue
@@ -113,12 +119,32 @@ final class BatchInstallQueue
             let item = pending.removeFirst()
             position += 1
 
+            // Cellular Refresh may have left SideStore in the background (Shortcuts app in front)
+            if position > 1
+            {
+                let ready = await waitUntilReadyForNextInstall(position: position)
+                if !ready
+                {
+                    outcomes.append((item.name, .failed(NSLocalizedString("SideStore did not come back to the foreground in time.", comment: ""))))
+                    try? FileManager.default.removeItem(at: item.fileURL.deletingLastPathComponent())
+                    stopRequested = true
+                    break
+                }
+            }
+
             ToastView(text: String(format: NSLocalizedString("Installing %d of %d", comment: ""), position, total),
                       detailText: item.name).show(in: viewController)
 
-            let result: Result<Void, Error> = await withCheckedContinuation { continuation in
-                viewController.sideloadAppForBatch(at: item.fileURL) { result in
-                    continuation.resume(returning: result)
+            var result: Result<Void, Error> = await install(item, from: viewController)
+
+            // One retry when it failed on cellular (the tunnel is often still coming back after the shortcuts)
+            if case .failure(let error) = result, !(error is CancellationError), CellularRefreshManager.shared.isCellularMode
+            {
+                debugLog("[BatchInstallQueue] \(item.name) failed on cellular (\(error.localizedDescription)); retrying once")
+                if await waitUntilReadyForNextInstall(position: position), let vc = presenter
+                {
+                    ToastView(text: NSLocalizedString("Retrying", comment: ""), detailText: item.name).show(in: vc)
+                    result = await install(item, from: vc)
                 }
             }
 
@@ -158,6 +184,59 @@ final class BatchInstallQueue
         outcomes.removeAll()
         total = 0
         isRunning = false
+    }
+
+    private func install(_ item: Item, from viewController: MyAppsViewController) async -> Result<Void, Error>
+    {
+        await withCheckedContinuation { continuation in
+            viewController.sideloadAppForBatch(at: item.fileURL) { result in
+                continuation.resume(returning: result)
+            }
+        }
+    }
+
+    /// Waits until SideStore is in the foreground again (up to 10 min, with a notification) and the
+    /// device connection (minimuxer) answers (up to 30 s).
+    private func waitUntilReadyForNextInstall(position: Int) async -> Bool
+    {
+        if UIApplication.shared.applicationState != .active
+        {
+            notifyToComeBack(position: position)
+            let deadline = Date().addingTimeInterval(600)
+            while UIApplication.shared.applicationState != .active
+            {
+                if Date() > deadline { return false }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+            // let the "turn data on/off" shortcut and the VPN settle
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        }
+
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline
+        {
+            if case .success(true) = await isMinimuxerReady() { return true }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        // not ready yet: let the install try anyway (it reports its own error)
+        return true
+    }
+
+    private static let notificationID = "BatchInstallQueue.comeBack"
+
+    private func notifyToComeBack(position: Int)
+    {
+        let content = UNMutableNotificationContent()
+        content.title = NSLocalizedString("Batch install paused", comment: "")
+        content.body = String(format: NSLocalizedString("Open SideStore to continue with app %d of %d.", comment: ""), position, total)
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: Self.notificationID, content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false))
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { debugLog("[BatchInstallQueue] notification failed: \(error)") }
+        }
     }
 
     private func askToContinue(after name: String, from viewController: UIViewController) async -> Bool
