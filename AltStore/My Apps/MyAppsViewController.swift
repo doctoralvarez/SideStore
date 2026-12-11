@@ -189,6 +189,7 @@ class MyAppsViewController: UICollectionViewController
     override func viewDidAppear(_ animated: Bool)
     {
         super.viewDidAppear(animated)
+        BatchInstallQueue.shared.attach(to: self)      // batch install fork: Queue button
         
         _viewDidAppear = true
 
@@ -1020,6 +1021,8 @@ private extension MyAppsViewController
         self.sideloadingProgressView.progress = 0
         self.sideloadingProgressView.isHidden = false
         self.sideloadingProgressView.observedProgress = group.progress
+        // Batch install fork: percentage next to the progress bar (also for single installs)
+        BatchInstallQueue.shared.trackProgress(group.progress, in: self)
     }
     
     @IBAction func activateApp(_ sender: UIButton)
@@ -2940,5 +2943,34 @@ extension MyAppsViewController
     func sideloadAppForBatch(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
     {
         self.sideloadApp(at: url, completion: completion)
+    }
+
+    /// Progress of the install that sideloadApp(at:) just started
+    var currentSideloadProgress: Progress? { self.sideloadingProgress }
+
+    private static let percentLabelTag = 0xBA7D
+
+    /// "37% · App 2/5 · Total 45%" over the right end of the sideloading progress bar; nil hides it
+    func setSideloadPercentText(_ text: String?)
+    {
+        guard let navigationBar = self.navigationController?.navigationBar else { return }
+        var label = navigationBar.viewWithTag(Self.percentLabelTag) as? UILabel
+        if label == nil, text != nil
+        {
+            let newLabel = UILabel()
+            newLabel.tag = Self.percentLabelTag
+            newLabel.translatesAutoresizingMaskIntoConstraints = false
+            newLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+            newLabel.textColor = .altPrimary
+            newLabel.textAlignment = .right
+            navigationBar.addSubview(newLabel)
+            NSLayoutConstraint.activate([
+                newLabel.trailingAnchor.constraint(equalTo: navigationBar.layoutMarginsGuide.trailingAnchor),
+                newLabel.bottomAnchor.constraint(equalTo: navigationBar.bottomAnchor, constant: -4)
+            ])
+            label = newLabel
+        }
+        label?.text = text
+        label?.isHidden = (text == nil)
     }
 }
