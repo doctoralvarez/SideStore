@@ -5,6 +5,9 @@
 //  The "Queue" screen of batch installs: overall progress, every app with its
 //  state and percentage, and Pause / Resume / Retry Failed / Cancel & Clear.
 //
+//  Button / Label / ToolbarItem are written as SwiftUI.X: another module in this target
+//  exports types with those names.
+//
 //  needs proper testing
 //
 
@@ -46,8 +49,8 @@ struct BatchQueueView: View
                         .swipeActions(edge: .trailing) {
                             if entry.state != .installing && entry.state != .retrying
                             {
-                                Button(role: .destructive) { queue.remove(entry) } label: {
-                                    Label(NSLocalizedString("Remove", comment: ""), systemImage: "trash")
+                                SwiftUI.Button(role: .destructive) { queue.remove(entry) } label: {
+                                    SwiftUI.Label(NSLocalizedString("Remove", comment: ""), systemImage: "trash")
                                 }
                             }
                         }
@@ -61,59 +64,59 @@ struct BatchQueueView: View
             Section {
                 if queue.isRunning
                 {
-                    Button {
+                    SwiftUI.Button {
                         queue.pause()
                     } label: {
-                        Label(NSLocalizedString("Pause After This App", comment: ""), systemImage: "pause.circle")
+                        SwiftUI.Label(NSLocalizedString("Pause After This App", comment: ""), systemImage: "pause.circle")
                     }
                     .disabled(queue.isCancelling)
                 }
                 else if queue.waitingCount > 0
                 {
-                    Button {
+                    SwiftUI.Button {
                         queue.resume()
                     } label: {
-                        Label(String(format: NSLocalizedString("Resume (%d waiting)", comment: ""), queue.waitingCount), systemImage: "play.circle")
+                        SwiftUI.Label(String(format: NSLocalizedString("Resume (%d waiting)", comment: ""), queue.waitingCount), systemImage: "play.circle")
                     }
                 }
 
                 if queue.failedCount > 0
                 {
-                    Button {
+                    SwiftUI.Button {
                         queue.retryFailed()
                     } label: {
-                        Label(String(format: NSLocalizedString("Retry Failed (%d)", comment: ""), queue.failedCount), systemImage: "arrow.clockwise.circle")
+                        SwiftUI.Label(String(format: NSLocalizedString("Retry Failed (%d)", comment: ""), queue.failedCount), systemImage: "arrow.clockwise.circle")
                     }
                 }
 
                 if !queue.isRunning && queue.finishedCount > 0
                 {
-                    Button {
+                    SwiftUI.Button {
                         queue.clearFinished()
                     } label: {
-                        Label(NSLocalizedString("Clear Finished", comment: ""), systemImage: "checkmark.circle")
+                        SwiftUI.Label(NSLocalizedString("Clear Finished", comment: ""), systemImage: "checkmark.circle")
                     }
                 }
 
-                Button(role: .destructive) {
+                SwiftUI.Button(role: .destructive) {
                     confirmCancel = true
                 } label: {
-                    Label(NSLocalizedString("Cancel and Clear Queue", comment: ""), systemImage: "xmark.circle")
+                    SwiftUI.Label(NSLocalizedString("Cancel and Clear Queue", comment: ""), systemImage: "xmark.circle")
                 }
                 .disabled(queue.isCancelling)
             }
         }
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(NSLocalizedString("Done", comment: "")) { dismiss() }
+            SwiftUI.ToolbarItem(placement: .confirmationAction) {
+                SwiftUI.Button(NSLocalizedString("Done", comment: "")) { dismiss() }
             }
         }
         .confirmationDialog(NSLocalizedString("Cancel the install queue?", comment: ""), isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button(NSLocalizedString("Cancel and Clear Queue", comment: ""), role: .destructive) {
+            SwiftUI.Button(NSLocalizedString("Cancel and Clear Queue", comment: ""), role: .destructive) {
                 queue.cancelAndClear()
                 if !queue.isRunning { dismiss() }
             }
-            Button(NSLocalizedString("Keep Queue", comment: ""), role: .cancel) {}
+            SwiftUI.Button(NSLocalizedString("Keep Queue", comment: ""), role: .cancel) {}
         } message: {
             Text(NSLocalizedString("Apps that haven't started are removed and their copied IPAs deleted. An app that is installing right now finishes first. Installed apps are not touched.", comment: ""))
         }
