@@ -68,6 +68,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate
         guard UIApplication.shared.applicationState == .background else { return }
         
         // Make sure to update AppDelegate.applicationDidEnterBackground() as well.
+        // fork: with scenes AppDelegate.applicationDidEnterBackground is not called; start the keepalive here
+        // (it stops by itself 2 min after the last work)
+        BackgroundServiceManager.ensureBackgroundServicesStarted()
 
         guard let oneMonthAgo = Calendar.current.date(byAdding: .month, value: -1, to: Date()) else { return }
         

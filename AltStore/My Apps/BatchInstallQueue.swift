@@ -20,6 +20,10 @@
 //
 //  needs proper testing (free-account App ID / active app limits during long queues, Cellular Refresh)
 //
+//  Battery: the percentage timer stops when nothing is installing (an install that failed without
+//  finishing its Progress used to keep it firing every 0.3 s), skips work in the background and gives
+//  up after 30 min; the wait for SideStore to come back polls every 2 s instead of 0.5 s.
+//
 
 import UIKit
 import SwiftUI
@@ -60,6 +64,10 @@ final class BatchInstallQueue: ObservableObject
 
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var isRunning = false
+    /// Waiting for the user's answer (Continue / Pause): the keepalive must not wait for it (fork, battery)
+    private(set) var waitingForUser = false
+    /// Used by BackgroundServiceManager: the queue still needs SideStore awake
+    var needsKeepalive: Bool { isRunning && !waitingForUser }
     /// Stopped with apps still waiting (Resume continues with them)
     @Published private(set) var isPaused = false
     @Published private(set) var pauseReason: String? = nil
@@ -309,7 +317,9 @@ final class BatchInstallQueue: ObservableObject
                 // the user cancelled a prompt for this app: ask whether to keep going
                 if waitingCount > 0, !stopRequested, let vc = presenter
                 {
+                    waitingForUser = true
                     let keepGoing = await askToContinue(after: entry.name, from: vc)
+                    waitingForUser = false
                     if !keepGoing
                     {
                         stopRequested = true
@@ -391,14 +401,22 @@ final class BatchInstallQueue: ObservableObject
     {
         trackedProgress = progress
         progressTimer?.invalidate()
+        let started = Date()
         let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self, weak viewController] t in
             MainActor.assumeIsolated {
                 guard let self, let viewController else { t.invalidate(); return }
-                guard let p = self.trackedProgress, !p.isFinished, !p.isCancelled else {
+                // nothing installing anymore (failed without finishing its Progress) or way too long: stop
+                let elapsed = Date().timeIntervalSince(started)
+                let installing = AppManager.shared.isActivelyManagingAnyApp || self.currentEntry != nil
+                guard let p = self.trackedProgress, !p.isFinished, !p.isCancelled,
+                      elapsed < 1800, installing || elapsed < 10 else {
                     viewController.setSideloadPercentText(nil)
                     t.invalidate()
+                    if self.progressTimer === t { self.progressTimer = nil }
                     return
                 }
+                // nobody sees the label in the background
+                if UIApplication.shared.applicationState == .background { return }
                 let fraction = max(0, min(1, p.fractionCompleted))
                 if let entryID, let i = self.entries.firstIndex(where: { $0.id == entryID }),
                    self.entries[i].state == .installing || self.entries[i].state == .retrying
@@ -414,6 +432,7 @@ final class BatchInstallQueue: ObservableObject
                 viewController.setSideloadPercentText(text)
             }
         }
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         progressTimer = timer
     }
@@ -460,7 +479,7 @@ final class BatchInstallQueue: ObservableObject
             while UIApplication.shared.applicationState != .active
             {
                 if Date() > deadline || stopRequested { return false }
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])

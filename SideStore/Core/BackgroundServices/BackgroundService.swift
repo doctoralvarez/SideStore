@@ -59,6 +59,49 @@ public final class BackgroundServiceManager: @unchecked Sendable {
 
     public static func stop() {
         shared.stop()
+        cancelIdleWatchdog()
+    }
+
+    // MARK: - Idle shutdown (fork)
+    // The keepalive used to run with no time limit: an idle SideStore kept the phone awake all night
+    // (25%+ battery). Now it stops by itself 2 minutes after the last work (install, refresh, batch queue).
+    // Needs proper testing on iOS 15-27, especially background refresh with the VPN.
+
+    public static let idleTimeout: TimeInterval = 120
+
+    /// Set by the app: true while something still needs the connection
+    nonisolated(unsafe) public static var hasActiveWork: () -> Bool = { false }
+
+    nonisolated(unsafe) private static var idleWatchdog: DispatchSourceTimer?
+    nonisolated(unsafe) private static var lastBusy = Date()
+
+    private static func armIdleWatchdog() {
+        DispatchQueue.main.async {
+            lastBusy = Date()
+            guard idleWatchdog == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(5))
+            timer.setEventHandler { checkIdle() }
+            idleWatchdog = timer
+            timer.resume()
+        }
+    }
+
+    private static func cancelIdleWatchdog() {
+        DispatchQueue.main.async {
+            idleWatchdog?.cancel()
+            idleWatchdog = nil
+        }
+    }
+
+    private static func checkIdle() {
+        if hasActiveWork() {
+            lastBusy = Date()
+            return
+        }
+        guard Date().timeIntervalSince(lastBusy) >= idleTimeout else { return }
+        print("[BackgroundServiceManager] No work for \(Int(idleTimeout)) s, stopping keepalive")
+        stop()
     }
 
     public static func switchTo(mode: BackgroundServiceMode) {
@@ -66,6 +109,7 @@ public final class BackgroundServiceManager: @unchecked Sendable {
         UserDefaults.standard.backgroundServiceMode = mode
         if UserDefaults.standard.isBackgroundServiceEnabled {
             service(for: mode).start()
+            armIdleWatchdog()
         }
     }
 
@@ -84,6 +128,8 @@ public final class BackgroundServiceManager: @unchecked Sendable {
             stop()
             return false
         }
+        // fork: every start (launch, background, background fetch) gets a fresh 2 minute window
+        armIdleWatchdog()
         if !shared.isRunning {
             return shared.start()
         }

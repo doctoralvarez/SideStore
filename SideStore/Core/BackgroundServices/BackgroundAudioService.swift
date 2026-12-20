@@ -70,6 +70,8 @@ public final class BackgroundAudioService: BackgroundService, @unchecked Sendabl
 
         player?.stop()
         player = nil
+        // fork: release the audio session too, so iOS can suspend SideStore (needs proper testing)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     public func prepare() async -> Bool {

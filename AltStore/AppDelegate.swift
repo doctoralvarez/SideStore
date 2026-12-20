@@ -126,6 +126,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         
         // Register default settings before doing anything else.
         UserDefaults.registerDefaults()
+        // fork: the keepalive stops 2 min after the last install / refresh / batch queue
+        BackgroundServiceManager.hasActiveWork = {
+            AppManager.shared.isActivelyManagingAnyApp || MainActor.assumeIsolated { BatchInstallQueue.shared.needsKeepalive }
+        }
         BackgroundServiceManager.ensureBackgroundServicesStarted()
         syncMinimuxerBackendFromUserDefaults()
 
