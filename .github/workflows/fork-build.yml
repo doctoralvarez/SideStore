@@ -23,6 +23,31 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      # 2026-12-28: Apple (GrandSlam, since 2026-12-25) answers -20970 "Your account information was entered
+      # incorrectly" to sign-ins that do not name the client app. patches/SideSign-20970.patch is the open upstream
+      # fix (SideStore/SideSign pull request #14: Xcode client headers, capp, Mac OS X client info, serial number)
+      # applied to the SideSign submodule for this fork's own build only. Needs proper testing.
+      - name: SideSign fix for Apple sign-in error -20970 (fork)
+        run: |
+          for p in patches/SideSign-*.patch; do
+            [ -f "$p" ] || continue
+            echo "applying $p"
+            git -C Dependencies/SideSign apply --whitespace=nowarn "$PWD/$p"
+          done
+          git -C Dependencies/SideSign diff --stat
+
+      # compiled files kept between builds (Xcode DerivedData and Swift packages)
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData
+            ~/Library/Caches/org.swift.swiftpm
+          key: sidestore-dd-${{ inputs.xcode }}-${{ hashFiles('**/Package.resolved', 'patches/*.patch') }}-${{ github.sha }}
+          restore-keys: |
+            sidestore-dd-${{ inputs.xcode }}-${{ hashFiles('**/Package.resolved', 'patches/*.patch') }}-
+            sidestore-dd-${{ inputs.xcode }}-
+
       - run: brew install ldid xcbeautify
 
       - name: Setup Xcode
